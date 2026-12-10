@@ -15,7 +15,7 @@
 %       function.
 %     - A numeric Nx2 array: longitude-latitude boundary coordinates
 %       The unit is specified by the InputUnit option.
-%     - A GeoDomain object (from the ULMO package)
+%     - A named geographical region created with ulmo.GeoRegion
 %   AddAnchors (name-value) - Whether to add anchor points to the boundary
 %       Adding anchor points along long straight boundaries can help make
 %       sure the shape stays intact when rotated.
@@ -33,7 +33,7 @@
 %       Size: [N x 2]
 %
 % See also
-%   GEODOMAIN (from ULMO)
+%   ulmo.GeoRegion
 %
 % Author
 %	2026/03/04, En-Chi Lee (williameclee@arizona.edu)
@@ -82,7 +82,7 @@ function lonlat = domainToLonlat(domain, options)
         lonlat = domain.Lonlat("Anchors", options.AddAnchors);
     else
         error("Slepian:Domain:InvalidInputType", ...
-            "Domain must be a string, cell array, numeric array, or GeoDomain object, but got %s type.", ...
+            "Domain must be a string, cell array, numeric array, or ulmo.GeoRegion object, but got %s type.", ...
             upper(class(domain)));
     end
 
