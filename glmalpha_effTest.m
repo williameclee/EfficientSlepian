@@ -16,6 +16,7 @@ classdef glmalpha_effTest < matlab.unittest.TestCase
     methods (TestClassSetup)
         function isolateCaches(t)
             import matlab.unittest.fixtures.*
+            originalIfiles = getenv('IFILES');
             folder = t.applyFixture(TemporaryFolderFixture).Folder;
             t.applyFixture(EnvironmentVariableFixture('IFILES', folder));
             mkdir(fullfile(folder, 'DLMB'));
