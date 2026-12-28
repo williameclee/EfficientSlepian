@@ -18,6 +18,7 @@
 %
 % Syntax
 %   [G, V, N, K] = glmalpha_eff(domain, L)
+%   [G, V, N, K] = glmalpha_eff(domain, L, "Shannon")
 %   [G, V, N, K] = glmalpha_eff(domain, L, truncation, rotb)
 %   [G, V, N, K] = glmalpha_eff(__, "Name", value)
 %
@@ -36,12 +37,11 @@
 %       See DOMAINTOLONLAT for details.
 %   L (optional) - Bandwidth (maximum angular degree)
 %       The default degree is 18.
-%   truncation (optional) - Number of final Slepian functions to return, in
-%       descending order of concentration
-%       If not specified, all computed functions will be returned; if set
-%       to "N" (case-insensitive), the number of functions will be
-%       determined by the Shannon number (N).
-%       The default truncation level is not specified (i.e. no truncation).
+%   truncation (optional) - Number of leading modes to return.
+%       "all" returns all modes retained by the polar-cap threshold.
+%       "Shannon" returns round(N) modes.
+%       Selection affects only G and V. N and K describe the full calculation.
+%       Default selection: "all".
 %   rotb (optional) - Whether to rotate the Slepian functions back to the
 %       original domain
 %       If false, the returned projection matrix will be for the domain
@@ -98,28 +98,14 @@
 %	2026/03/05, En-Chi Lee (williameclee@arizona.edu)
 %
 % Last modified
-%	2026/03/24, En-Chi Lee (williameclee@arizona.edu)
-%     - Fixed incorrect description of the eigenvalues and changed the
-%       output format to only return the final Slepian function
-%       concentrations (matching GLNALPHA)
-%	2026/03/20, En-Chi Lee (williameclee@arizona.edu)
-%     - Saved results to disc for reuse
-%     - Made the localisation matrix an output argument
-%     - Added the SLEPIAN_ALPHA way of integrating the localisation matrix
-%       and made it the default method
-%     - Modularised the localisation matrix computation
-%	2026/03/06, En-Chi Lee (williameclee@arizona.edu)
-%     - Added better guards and log messages for truncation and domain
-%       containment
-%     - Changed eigenvalues (V) output format
-%     - Added truncation and rotb arguments
+%   2026/12/28, En-Chi Lee (williameclee@gmail.com)
 
 function [G, V, N, K] = glmalpha_eff(domain, L, truncation, rotb, options)
 
     arguments (Input)
         domain
         L (1, 1) {mustBeInteger, mustBePositive} = 18
-        truncation (1, 1) = NaN
+        truncation {mustBeModeSelection} = "all"
         rotb (1, 1) {mustBeNumericOrLogical} = true
         options.pcapConcThreshold (1, 1) ...
             {mustBeInRange(options.pcapConcThreshold, 0, 1, "exclude-lower")} = 0.3
@@ -137,24 +123,6 @@ function [G, V, N, K] = glmalpha_eff(domain, L, truncation, rotb, options)
         V (1, :) {mustBeNonnegative}
         N (1, 1) {mustBePositive}
         K (:, :) {mustBeReal, mustBeFinite}
-    end
-
-    if isnumeric(truncation)
-
-        if ~isnan(truncation) && (truncation <= 0)
-            error("Truncation must be positive, but got %s.", num2str(truncation));
-        end
-
-    elseif (isstring(truncation) || ischar(truncation))
-
-        if ~strcmpi(truncation, "N")
-            error("Truncation must be either a positive value or the string 'N', but got '%s'.", ...
-                truncation);
-        end
-
-    else
-        error("Truncation must be either a positive value or the string 'N', but got class %s.", ...
-            upper(class(truncation)));
     end
 
     pcapConcThreshold = options.pcapConcThreshold;
@@ -177,26 +145,7 @@ function [G, V, N, K] = glmalpha_eff(domain, L, truncation, rotb, options)
                 mfilename, dataPath, dataPath);
         end
 
-        % Truncate the basis if asked
-        if (isstring(truncation) || ischar(truncation)) && strcmpi(truncation, "N")
-            truncation = round(N);
-        end
-
-        if ~isnan(truncation)
-            truncation = round(truncation); % In case it's a non-integer numeric value
-
-            if truncation <= size(G, 2)
-                G = G(:, 1:truncation);
-                V = V(1:truncation);
-            else
-                warning( ...
-                    ['Truncation level (%d) is larger than the number of loaded functions (%d). ', ...
-                 'No truncation applied.'], ...
-                    truncation, size(G, 2));
-            end
-
-        end
-
+        [G, V] = selectModes(G, V, N, truncation);
         return
     end
 
@@ -320,29 +269,36 @@ function [G, V, N, K] = glmalpha_eff(domain, L, truncation, rotb, options)
 
     end
 
-    % Truncate the basis if asked
-    if (isstring(truncation) || ischar(truncation)) && strcmpi(truncation, "N")
-        truncation = round(N);
-    end
-
-    if ~isnan(truncation)
-        truncation = round(truncation); % In case it's a non-integer numeric value
-
-        if truncation <= numFuns
-            G = G(:, 1:truncation);
-            V = V(1:truncation);
-        else
-            warning( ...
-                ['Truncation level (%d) is larger than the number of computed functions (%d). ', ...
-             'No truncation applied.'], ...
-                truncation, numFuns);
-        end
-
-    end
-
+    [G, V] = selectModes(G, V, N, truncation);
 end
 
 %% Subfunctions
+function mustBeModeSelection(value)
+    isCount = isnumeric(value) && isscalar(value) && isreal(value) && ...
+        isfinite(value) && value > 0 && value == fix(value);
+    isOption = (isStringScalar(value) || (ischar(value) && isrow(value))) && ...
+        (strcmpi(value, "all") || strcmpi(value, "Shannon"));
+    assert(isCount || isOption, 'slepian:glmalpha_eff:InvalidTruncation', ...
+        'Specify a positive integer, "all" or "Shannon".')
+end
+
+function [G, V] = selectModes(G, V, N, J)
+    available = size(G, 2);
+    if isnumeric(J)
+        assert(J <= available, 'slepian:glmalpha_eff:TooManyModes', ...
+            'Requested %d modes, but only %d are available.', J, available)
+    elseif strcmpi(J, "Shannon")
+        J = min(available, max(1, round(N)));
+    else
+        return
+    end
+
+    if J < available
+        G = G(:, 1:J);
+        V = V(1:J);
+    end
+end
+
 function G = rotateG(L, pG, pcapLonlatd)
     % Rotates the projection matrix (pG) from the north pole back to the
     % original domain (G)
