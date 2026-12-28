@@ -13,13 +13,24 @@ classdef glmalpha_effTest < matlab.unittest.TestCase
         CacheFolder
     end
 
-    methods (TestMethodSetup)
+    methods (TestClassSetup)
         function isolateCaches(t)
             import matlab.unittest.fixtures.*
             folder = t.applyFixture(TemporaryFolderFixture).Folder;
             t.applyFixture(EnvironmentVariableFixture('IFILES', folder));
             mkdir(fullfile(folder, 'DLMB'));
             t.CacheFolder = fullfile(folder, 'GLMALPHA_EFF');
+            dlmb(t.L);
+            t.setWorkerIfiles(folder);
+            t.addTeardown(@() t.setWorkerIfiles(originalIfiles));
+        end
+    end
+
+    methods (TestMethodSetup)
+        function resetBasisCache(t)
+            if isfolder(t.CacheFolder)
+                rmdir(t.CacheFolder, 's');
+            end
         end
     end
 
@@ -132,6 +143,19 @@ classdef glmalpha_effTest < matlab.unittest.TestCase
             files = dir(fullfile(t.CacheFolder, '*.mat'));
             t.assertNumElements(files, 1);
             path = fullfile(files.folder, files.name);
+        end
+    end
+
+    methods (Static, Access = private)
+        function setWorkerIfiles(folder)
+            if isempty(which('gcp'))
+                return
+            end
+            pool = gcp('nocreate');
+            if isempty(pool) || isa(pool, 'parallel.ThreadPool')
+                return
+            end
+            fetchOutputs(parfevalOnAll(pool, @setenv, 0, 'IFILES', folder));
         end
     end
 end
